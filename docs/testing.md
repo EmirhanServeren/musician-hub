@@ -1,18 +1,23 @@
 # Testing
 
-> **Template — filled during bootstrap.**
-
 ## The contract
 - Every acceptance criterion maps to at least one test (criterion ↔ test map lives in the plan).
 - Tests assert **behavior**, not implementation details or mere status codes.
 - The whole suite runs inside `scripts/check` — one command, everywhere.
 
 ## Frameworks & layout
-<!-- Test framework(s), where tests live, naming pattern. -->
+Use JUnit, Mockito, AssertJ, Spring Boot Test, ArchUnit and Modulith in apps/backend/src/test. Use Vitest in run mode with React Testing Library for colocated web/admin tests and Flutter Test with Mocktail under apps/mobile/test. Validate OpenAPI compatibility and generated clients. Validate Terraform and run TFLint.
+
+Use disposable Testcontainers for PostgreSQL with PostGIS, Keycloak, RabbitMQ, Redis and S3-compatible storage. Stub external providers and isolate mail. The runner owns server startup, readiness, process shutdown and cleanup even on failure. Disable reuse and watchers. Use Playwright reduced motion plus a test-build animation switch, Flutter disableAnimations and zero-duration test transitions. Inject fixed clocks, zones, locales and seeds. Isolate caches, files, queues and data by run.
 
 ## What must be tested
-<!-- e.g. every business rule (BR-n), every boundary/forbidden dependency; the e2e journeys and
-     budget, if the project has e2e at all (Test layers). -->
+Cover all domain rules, concurrency, expiry, overnight and DST boundaries, access controls, module dependencies and migration compatibility. Test social features at unit, integration and component levels.
+
+Budget eight critical journeys across Playwright and Flutter integration_test, ten minutes total. Cover signup/verification/login, profile switching, studio approval, discovery through reservation confirmation, concurrent conflicts, cancellation/rescheduling, authorization denial and suspension.
+
+Minimum line coverage excluding generated code is 90% for critical domain, reservations and auth, 80% application services, 75% web/admin and mobile logic, 70% infrastructure adapters. Apply the stricter target where categories overlap.
+
+Target two minutes fast, eight for the planned standalone ./scripts/integration suite and twenty full. Run the same integration command inside full. Only full counts as evidence. Measure when activated. No application suite exists at bootstrap.
 
 ## Test layers
 1. **The cheapest test that proves the criterion.** Unit first, then component or integration

@@ -1,8 +1,8 @@
 # Git
 
-> **Template — adjust at bootstrap.** Defaults below are safe; loosen consciously, not accidentally.
-
 ## Branching
+
+Trunk-based development on main. Use short-lived branches and reviewed pull requests.
 - `feature/<spec-no>-<short-name>` — **no branch without a spec.** Also for CHANGE-lane mini-specs.
 - Refactors: `refactor/<spec-no>-<short-name>` (mini-spec with Changed behavior = none).
 - Fixes: `fix/<report-id>-<short-name>` (bug fixes carry a report, not a spec number);
@@ -41,6 +41,8 @@
   default branch; elsewhere set `ANEW_TARGET_REF` or run `./scripts/ci --base <target>`.
 
 ## CI
+
+GitHub Actions runs verification, dependency and secret scans, contract checks, Terraform plans, application builds and release pipelines. Promote the same verified artifact from automatic Development on main through manual Staging and human-approved Production. Use OIDC with GCP Workload Identity Federation.
 - One line on any host: `./scripts/ci` (doctor --strict, selftest, check), with full history and
   the target branch fetched. GitHub: `.github/workflows/check.yml`; GitLab, a pre-push hook, a
   container, no host: `docs/ci/README.md`.
@@ -50,12 +52,7 @@
 - Force push, history rewriting on shared branches. Undo = `git revert` (see recovery R-11).
 
 ## Trivial changes
-<!-- Set at bootstrap. Applies only to requests the change-request triage rubric
-     (workflows/change-request.md) classifies as TRIVIAL: no acceptance criterion changes, no shared code. -->
-- Policy: **(1) PR + one reviewer, no spec** — default; alternatives: (2) direct commit allowed on a
-  `trivial/<short-name>` branch · (3) everything goes through a mini-spec (`specs/TEMPLATE-mini.md`,
-  its number from `./scripts/number spec`; no ANALYZE here: run the self-critique pass of
-  `prompts/spec.md`, then `Self-critique: done`).
+- Policy: **(1) PR + one reviewer, no spec**. Only for TRIVIAL per workflows/change-request.md, without shared code or behavior changes. Trivial commits may omit the spec reference.
 - Always: one narrow commit, `scripts/check` green. A second file or a new test means re-triage.
 
 ## Pull requests
