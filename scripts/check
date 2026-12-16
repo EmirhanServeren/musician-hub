@@ -62,33 +62,38 @@ trim() { t=${1#"${1%%[!$ws]*}"}; printf '%s' "${t%"${t##*[!$ws]}"}"; }
 # requires line ("R<TAB>step<TAB>command") and malformed ones ("E<TAB>message"); awk pairs them,
 # reports requires lines that name no step ("U"), and dedupes by command text
 # ("P<TAB>steps<TAB>command", each step listed once). ---
+# Keep case patterns outside $(...) for the macOS /bin/sh parser.
+prerequisite_records() {
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in *[!$ws]*) ;; *) continue ;; esac
+    rest=${line#"${line%%[!$ws]*}"}
+    case "$rest" in
+      \#*) continue ;;
+      requires[" $tab"]*)
+        case "$rest" in
+          *:*) ;;
+          *) printf "E\trequires line has no ':': %s\n" "$(trim "$rest")"; continue ;;
+        esac
+        name=$(trim "${rest%%:*}"); name=$(trim "${name#requires}")
+        cmd=$(trim "${rest#*:}")
+        # Empty, or only a comment (a placeholder): sh -c would exit 0 and pass it silently.
+        case "$cmd" in ''|\#*) printf 'E\trequires has no command: %s\n' "${name:-(empty)}"; continue ;; esac
+        printf 'R\t%s\t%s\n' "$name" "$cmd"
+        continue ;;
+    esac
+    name=${line%%:*}
+    case "$name" in
+      *"[fast]"*) sel=1 ;;
+      *) if [ "$profile" = fast ]; then sel=0; else sel=1; fi ;;
+    esac
+    printf 'S\t%s\t%s\n' "$sel" "$(trim "$(printf '%s' "$name" | sed 's/[[:space:]]*\[fast\]//')")"
+  done < "$CONF"
+}
+
 plan=
 if grep -q "^[$ws]*requires[ $tab]" "$CONF"; then
   plan=$(
-    while IFS= read -r line || [ -n "$line" ]; do
-      case "$line" in *[!$ws]*) ;; *) continue ;; esac
-      rest=${line#"${line%%[!$ws]*}"}
-      case "$rest" in
-        \#*) continue ;;
-        requires[" $tab"]*)
-          case "$rest" in
-            *:*) ;;
-            *) printf "E\trequires line has no ':': %s\n" "$(trim "$rest")"; continue ;;
-          esac
-          name=$(trim "${rest%%:*}"); name=$(trim "${name#requires}")
-          cmd=$(trim "${rest#*:}")
-          # Empty, or only a comment (a placeholder): sh -c would exit 0 and pass it silently.
-          case "$cmd" in ''|\#*) printf 'E\trequires has no command: %s\n' "${name:-(empty)}"; continue ;; esac
-          printf 'R\t%s\t%s\n' "$name" "$cmd"
-          continue ;;
-      esac
-      name=${line%%:*}
-      case "$name" in
-        *"[fast]"*) sel=1 ;;
-        *) if [ "$profile" = fast ]; then sel=0; else sel=1; fi ;;
-      esac
-      printf 'S\t%s\t%s\n' "$sel" "$(trim "$(printf '%s' "$name" | sed 's/[[:space:]]*\[fast\]//')")"
-    done < "$CONF" | awk '
+    prerequisite_records | awk '
       $1 == "E" { print; next }
       $1 == "S" { s = substr($0, 3); n = substr(s, 3); known[n] = 1; if (substr(s, 1, 1) == "1") want[n] = 1; next }
       $1 == "R" { r = substr($0, 3); i = index(r, "\t"); st[++k] = substr(r, 1, i - 1); cm[k] = substr(r, i + 1) }
