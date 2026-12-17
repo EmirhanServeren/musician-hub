@@ -135,8 +135,8 @@ printf 'a: echo a ran\r\nrequires a: true\r\n' > "$C/scripts/check.conf"
 check
 exits 0 "CRLF conf with a requires line";         has "ok    prerequisite: true (steps: a)" "… pairs step and prerequisite"
 
-# --- scripts/residue: same bare copy. Assertions never require an idle machine: they look for
-# this run's own marker, so another process starting meanwhile cannot make them flaky.
+# --- scripts/residue: same bare copy. Use markers for individual processes. The outside-process
+# scenario also asserts a global clean verdict, so isolate its live process table on Darwin.
 cp "$ROOT/scripts/residue" "$C/scripts/residue"
 residue() { run env ANEW_RESIDUE_SETTLE=1 ANEW_RESIDUE_MB=1000000 sh "$C/scripts/residue" "$@"; }
 LEAK=anew-residue-leak-$$
@@ -176,11 +176,78 @@ else report 1 "the survivor names its parent"; fi
 # A process started meanwhile by something outside check — here a watcher started before the
 # baseline, not an ancestor of the test — is not check's: listed with its parent, never failing.
 GO="$TMP/go"; FOREIGN_MARK=anew-residue-foreign-$$
-( while [ ! -f "$GO" ]; do sleep 1; done; sh -c "$LIVE" "$FOREIGN_MARK" "$TMP/foreign.pid" & wait ) &
-WATCH=$!
-conf "unit: touch '$GO' && sleep 3"
-residue
-kill "$WATCH" $(cat "$TMP/foreign.pid" 2>/dev/null) 2>/dev/null
+if [ "$(uname -s)" = Darwin ]; then
+  F="$TMP/outside"
+  REAL_PS=$(command -v ps) || exit 1
+  mkdir "$F" && mkfifo "$F/request" "$F/ack" || exit 1
+  cat > "$F/ps" <<'EOF2'
+#!/bin/sh
+"$REAL_PS" "$@" > "$F/rows" || exit 1
+LC_ALL=C awk -v watch="$WATCH" '
+  $1 == watch { seen = 1 }
+  $1 == 1 || $1 == watch || $2 == watch
+  END { if (!seen) exit 1 }
+' "$F/rows"
+EOF2
+  chmod +x "$F/ps" || exit 1
+  cat > "$F/request.sh" <<'EOF2'
+#!/bin/sh
+[ -f "$F/ready" ] && exit 0
+# Bound even a blocked FIFO open. Only the timeout path interrupts this shell.
+(
+  stopping=no
+  trap 'stopping=yes' TERM
+  sleep 15 &
+  timer=$!
+  stop_timer() { kill "$timer" 2>/dev/null; wait "$timer" 2>/dev/null; exit 1; }
+  trap stop_timer TERM
+  [ "$stopping" = yes ] && stop_timer
+  wait "$timer" || exit 1
+  echo "outside-process handshake timed out" >&2
+  kill -KILL "$$"
+) &
+guard=$!
+trap 'kill "$guard" 2>/dev/null; wait "$guard" 2>/dev/null' EXIT
+echo start > "$F/request" && read -r reply < "$F/ack" &&
+  [ "$reply" = ready ] && touch "$F/ready"
+EOF2
+  (
+    read -r request < "$F/request" || exit 1
+    stopping=no
+    trap 'stopping=yes' TERM
+    sh -c '
+      echo "$$" > "$1/child" && echo ready > "$1/ack" || exit 1
+      # Stay alive without creating transient grandchildren.
+      read -r stop < "$1/request"
+    ' "$FOREIGN_MARK" "$F" &
+    child=$!
+    stop_child() { kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; exit 1; }
+    trap stop_child TERM
+    [ "$stopping" = yes ] && stop_child
+    wait "$child"
+  ) &
+  WATCH=$!
+  stop_watcher() {
+    kill "$WATCH" 2>/dev/null
+    wait "$WATCH" 2>/dev/null
+  }
+  trap 'stop_watcher; exit 1' INT TERM
+  conf 'unit: sh "$F/request.sh"'
+  run env PATH="$F:$PATH" F="$F" WATCH="$WATCH" REAL_PS="$REAL_PS" \
+    ANEW_RESIDUE_SETTLE=1 ANEW_RESIDUE_MB=1000000 sh "$C/scripts/residue"
+  stop_watcher
+  trap 'rm -rf "$TMP"' INT TERM
+  child=$(cat "$F/child" 2>/dev/null)
+  matches=$(printf '%s\n' "$out" | grep -F "$FOREIGN_MARK" |
+    grep -F "  not from check  $child  " | grep -cF "(parent $WATCH ")
+  [ "$matches" = 2 ]; report $? "both runs identify the outside child and watcher by PID"
+else
+  ( while [ ! -f "$GO" ]; do sleep 1; done; sh -c "$LIVE" "$FOREIGN_MARK" "$TMP/foreign.pid" & wait ) &
+  WATCH=$!
+  conf "unit: touch '$GO' && sleep 3"
+  residue
+  kill "$WATCH" $(cat "$TMP/foreign.pid" 2>/dev/null) 2>/dev/null
+fi
 exits 0 "residue: a process from outside check does not fail it"; has "RESIDUE CLEAN (full, 2 runs)" "… the verdict is clean"
 if printf '%s\n' "$out" | grep '^  not from check  ' | grep -F "$FOREIGN_MARK" | grep -qF '(parent '; then report 0 "… and it is listed as not from check, with its parent"
 else report 1 "… and it is listed as not from check, with its parent"; fi
