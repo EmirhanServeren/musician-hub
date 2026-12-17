@@ -293,6 +293,10 @@ has "  survivor  950  x.exe anew-win-reused  (parent 960 gone)" "… a process w
 fakewin NOPS=1 NATIVE=1
 exits 0 "residue (Windows): no MSYS ps still measures"; has "  not from check  800" "… and still attributes"
 
+run /bin/sh -n "$ROOT/scripts/doctor"
+exits 0 "DOCTOR-SH-126: doctor parses under /bin/sh"
+
+
 # --- scripts/doctor: a git-initialised copy of the ANEW core only, reset between scenarios ---
 # Only what doctor reads: no application code, and no real specs or plans (a project's own specs
 # would collide with the scenarios) — so the selftest behaves the same in the template and in
